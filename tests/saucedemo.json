@@ -1,0 +1,14 @@
+[
+  {
+    "instruction": "Open SauceDemo, log in as standard_user, add a product to the cart, and verify the checkout process completes with a thank-you message."
+  },
+  {
+    "instruction": "Open SauceDemo and verify that locked_out_user cannot log in and sees a locked-out error message."
+  },
+  {
+    "instruction": "Open SauceDemo, log in as standard_user, sort products by price low to high, and verify the first product is the cheapest one."
+  },
+  {
+    "instruction": "Open SauceDemo, log in as problem_user, go to checkout with one item, fill in first name, last name and postal code, and verify the overview page shows the entered order."
+  }
+]

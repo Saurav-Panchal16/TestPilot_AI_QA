@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TestPilot AI</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8b93a7; --pass:#22c55e; --fail:#ef4444; --err:#f59e0b; --accent:#60a5fa; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text) }
+  main { max-width:900px; margin:0 auto; padding:40px 20px 80px }
+  h1 { margin:0 0 4px; font-size:24px } p.sub { margin:0 0 24px; color:var(--muted) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px }
+  label { display:block; font-size:12px; color:var(--muted); margin:0 0 6px; text-transform:uppercase; letter-spacing:.06em }
+  textarea, input, select { width:100%; background:#0b0d11; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:inherit }
+  textarea { min-height:110px; resize:vertical } input, select { margin-bottom:14px }
+  .row { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap }
+  button { background:var(--accent); color:#0b1220; border:0; border-radius:8px; padding:10px 18px; font-weight:600; cursor:pointer }
+  button:disabled { opacity:.5; cursor:wait }
+  .chip { background:transparent; border:1px solid var(--line); color:var(--muted); font-weight:400; padding:6px 10px; font-size:12px }
+  #log { margin-top:20px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; white-space:pre-wrap }
+  .line { padding:3px 0; border-bottom:1px solid #1c2029 } .ok { color:#86efac } .bad { color:#fca5a5 } .warn { color:#fde68a } .muted { color:var(--muted) } .head { color:var(--accent); margin-top:10px }
+  a.report { display:inline-block; margin-top:16px; color:var(--accent) }
+  input[type=checkbox] { width:auto; margin:0 6px 0 0; accent-color:var(--accent) }
+  #coverage label,#preview label { color:var(--text); text-transform:none; font-size:14px; letter-spacing:0 }
+  main:has(#review:not([hidden])) { max-width:1600px }
+  .table-wrap { max-height:65vh; overflow:auto; margin-top:14px; border-radius:6px }
+  #preview { width:100%; min-width:1250px; table-layout:fixed; border-spacing:0; color:#121925; background:white; font-size:13px }
+  #preview th,#preview td { padding:10px; border:1px solid #a6b2c4; vertical-align:top; text-align:left; white-space:pre-line; overflow-wrap:anywhere }
+  #preview thead th { position:sticky; top:0; background:#c9daf8; z-index:1 }
+  #preview thead th:first-child { width:100px }
+  #preview thead th:nth-child(5) { width:19% }
+  #preview tbody th { background:#e6effd; color:#173d70 }
+  #preview tr:has(input:disabled) { background:#fff4da }
+  #preview tr:has(input:enabled:not(:checked)) { background:#edf0f4; color:#576478 }
+  #gaps { white-space:pre-line }
+  summary { cursor:pointer; color:var(--accent) }
+  #coverage { margin-bottom:12px }
+  [hidden] { display:none!important }
+</style>
+</head>
+<body>
+<main>
+  <h1>TestPilot AI</h1>
+  <p class="sub">Name the features you want to test. Review the generated cases, then run your selection.</p>
+
+  <div class="card">
+    <label for="mode">Testing mode</label>
+    <select id="mode"><option value="single">Single test</option><option value="suite" selected>Comprehensive testing</option></select>
+    <label for="ins">Test instructions (one per line)</label>
+    <textarea id="ins">Open SauceDemo, log in, add a product to the cart, and verify the checkout process.</textarea>
+    <div class="row">
+      <button class="chip" data-ex="Open SauceDemo and verify that locked_out_user cannot log in and sees an error.">Negative login</button>
+      <button class="chip" data-ex="Open SauceDemo, log in, sort by price high to low, and verify the first item is the most expensive.">Sorting</button>
+      <button class="chip" data-ex="Open SauceDemo, log in, add two products, remove one from the cart, and verify the cart badge shows 1.">Cart</button>
+    </div>
+    <label for="url" style="margin-top:14px">Start URL (required unless the instruction identifies the site)</label>
+    <input id="url" placeholder="https://www.saucedemo.com">
+    <label for="scriptLanguage">Playwright script language</label>
+    <select id="scriptLanguage">
+      <option value="javascript">JavaScript (Playwright Test)</option>
+      <option value="python">Python (pytest)</option>
+      <option value="java">Java (JUnit 5)</option>
+    </select>
+    <div id="suite" hidden>
+      <label>Test coverage</label>
+      <p class="muted">Target: 7+ cases per feature, including 2 negative and 2 boundary cases when selected.</p>
+      <div id="coverage" class="row"></div>
+      <button id="generate">Generate test cases</button>
+      <div id="review" hidden>
+        <p class="muted" id="gaps"></p>
+        <p id="count" aria-live="polite"></p>
+        <button class="chip" id="all">Select all</button>
+        <button class="chip" id="none">Deselect all</button>
+        <div class="table-wrap"><table id="preview" aria-label="Generated test cases"></table></div>
+        <div class="row">
+          <button id="selected">Run selected</button>
+          <button class="chip" id="runAll">Run all runnable cases</button>
+        </div>
+      </div>
+    </div>
+    <button id="run">Run test</button>
+  </div>
+
+  <div id="log"></div>
+  <div id="out"></div>
+</main>
+<template id="jira">
+  <details class="card">
+    <summary style="cursor:pointer">Review Jira issue</summary>
+    <form>
+      <p class="warn">Remove any credentials or private data before submitting.</p>
+      <label>Summary<input name="titleText" required maxlength="255"></label>
+      <label>Description<textarea name="description" required maxlength="30000" rows="10"></textarea></label>
+      <button>Create issue</button>
+    </form>
+    <div role="status"></div>
+  </details>
+</template>
+<script>
+  const jiraSettings = fetch('/api/jira').then(r => r.json()).catch(() => ({ error: 'Cannot load Jira settings.' }));
+  function offerJira(result) {
+    const bug = result.bugReport || {};
+    const panel = $('#jira').content.firstElementChild.cloneNode(true);
+    const form = panel.querySelector('form');
+    const status = panel.querySelector('[role=status]');
+    const button = form.querySelector('button');
+    form.hidden = true;
+    $('#log').append(panel);
+    jiraSettings.then(settings => {
+      if (!settings.project) {
+        panel.querySelector('summary').textContent = 'Set up Jira Cloud';
+        status.textContent = settings.error || 'Copy the JIRA_ settings from .env.example into .env, fill them in and restart TestPilot. See README for details.';
+        return;
+      }
+      panel.querySelector('summary').textContent = 'Review Jira issue for ' + settings.project;
+      button.textContent = 'Create ' + settings.issueType + ' in ' + settings.project;
+      form.hidden = false;
+    });
+    form.elements.titleText.value = String(bug.title || result.plan?.title || result.reason || 'Failed test').slice(0,255);
+    form.elements.description.value = [
+      bug.summary, bug.classification && 'Classification: ' + bug.classification,
+      bug.severity && 'Severity: ' + bug.severity,
+      Array.isArray(bug.stepsToReproduce) && 'Steps to reproduce:\n' + bug.stepsToReproduce.join('\n'),
+      bug.expectedResult && 'Expected: ' + bug.expectedResult,
+      'Actual: ' + (bug.actualResult || result.reason),
+      Array.isArray(bug.evidence) && 'Evidence:\n' + bug.evidence.join('\n')
+    ].filter(Boolean).join('\n\n').slice(0,30000);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      status.textContent = 'Creating issue…';
+      try {
+        const response = await fetch('/api/jira', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ summary: form.elements.titleText.value, description: form.elements.description.value })
+        });
+        const issue = await response.json();
+        if (!response.ok) {
+          status.textContent = issue.error;
+          button.disabled = false;
+          return;
+        }
+        const link = document.createElement('a');
+        link.className = 'report';
+        link.href = issue.url;
+        link.target = '_blank';
+        link.textContent = 'Open ' + issue.key + ' →';
+        form.remove();
+        status.replaceChildren(link);
+      } catch {
+        status.textContent = 'Check Jira before retrying. Creation could not be confirmed.';
+        button.disabled = false;
+      }
+    };
+  }
+  const $ = (s) => document.querySelector(s);
+  const log = (text, cls = '') => { const d = document.createElement('div'); d.className = `line ${cls}`; d.textContent = text; $('#log').append(d); d.scrollIntoView({ block: 'nearest' }); };
+
+  document.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => { $('#ins').value = b.dataset.ex; resetPreview(); });
+
+  const es = new EventSource('/events');
+  es.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === 'hello') setBusy(e.running);
+    if (e.type === 'test-start') log(`▶ [${e.index}/${e.total}] ${e.instruction}`, 'head');
+    if (e.type === 'status') log(`  … ${e.message}`, 'muted');
+    if (e.type === 'plan') log(`  📋 ${e.plan.title} → ${e.plan.startUrl}`, 'muted');
+    if (e.type === 'step') {
+      const s = e.step;
+      log(`  ${s.status === 'passed' ? '✓' : s.status === 'failed' ? '✗' : '!'} ${s.n}. ${s.action} — ${s.detail}${s.error ? ' — ' + s.error : ''}`, s.status === 'passed' ? 'ok' : s.status === 'failed' ? 'bad' : 'warn');
+    }
+    if (e.type === 'done') {
+      const r = e.result;
+      log(`  ${r.status.toUpperCase()}: ${r.reason}`, r.status === 'passed' ? 'ok' : r.status === 'failed' ? 'bad' : 'warn');
+      if (r.bugReport?.title) log(`  🐞 ${r.bugReport.title}`, 'bad');
+      if (r.status === 'failed') offerJira(r);
+    }
+    if (e.type === 'run-complete') {
+      setBusy(false);
+      $('#out').innerHTML = `<a class="report" href="${e.report}" target="_blank">Open full report →</a>
+        <a class="report" style="margin-left:20px" href="${e.report}#test-cases" target="_blank">View test cases →</a>
+        <a class="report" style="margin-left:20px" download href="${e.report.replace(/report\.html$/, 'test-cases.xlsx')}">Download Excel</a>`;
+    }
+    if (e.type === 'run-error') { setBusy(false); log(`Run failed: ${e.message}`, 'bad'); }
+  };
+
+  let previewId;
+  const checks = () => [...document.querySelectorAll('#preview input:enabled')];
+  function updateCount() {
+    const boxes = checks();
+    const total = document.querySelectorAll('#preview input').length;
+    const selected = boxes.filter(b => b.checked).length;
+    $('#count').textContent = total + ' generated / ' + selected + ' selected / ' + (total - boxes.length) + ' blocked';
+    $('#selected').disabled = !selected;
+    $('#runAll').disabled = !boxes.length;
+  }
+  function setBusy(value) {
+    $('main > .card').inert = value;
+    $('#run').disabled = $('#generate').disabled = value;
+    if (!value) updateCount();
+  }
+  function resetPreview() {
+    previewId = null;
+    $('#review').hidden = true;
+    $('#preview').replaceChildren();
+  }
+  $('#mode').onchange = () => {
+    const suite = $('#mode').value === 'suite';
+    $('#suite').hidden = !suite;
+    $('#run').hidden = suite;
+    $('label[for=ins]').textContent = suite ? 'Features to test (e.g. login, add to cart and product page)' : 'Test instructions (one per line)';
+    resetPreview();
+  };
+  $('#mode').onchange();
+  for (const selector of ['#ins','#url','#coverage']) $(selector).oninput = resetPreview;
+  fetch('/api/categories').then(r => r.json()).then(names => {
+    for (const name of names) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      box.value = name;
+      label.append(box, name === 'Boundary' ? 'Boundary value analysis (BVA)' : name);
+      $('#coverage').append(label);
+    }
+  }).catch(() => log('Coverage options unavailable. Restart the TestPilot server.', 'warn'));
+
+  async function showPreview({ id, cases, rows, headers, groups }) {
+    if (!id || !Array.isArray(cases) || !cases.length || cases.some(t => !t?.caseId || !t.plan)) {
+      throw Error('No usable test cases were returned. Check the flow and generate again.');
+    }
+    // Older servers send only the preview ID and plans. Keep the original case order and IDs.
+    if (!Array.isArray(headers) || headers.length !== 8 || !Array.isArray(rows) ||
+        rows.length !== cases.length || rows.some(row => !Array.isArray(row) || row.length !== 8)) {
+      const tableFormat = await import('/case-table.js');
+      headers = tableFormat.headers;
+      rows = cases.map(({ caseId, plan, instruction }, index) => {
+        const row = tableFormat.caseRow({
+          plan, instruction, title: plan.title, validations: [],
+          status: plan.blockedReason ? 'blocked' : 'pending', reason: plan.blockedReason,
+        }, index);
+        row[0] = caseId;
+        return row;
+      });
+    }
+    if (!Array.isArray(groups) || groups.some(g => !Number.isInteger(g?.count) || g.count < 1) ||
+        groups.reduce((sum, g) => sum + g.count, 0) !== cases.length) {
+      groups = [];
+      for (const { plan } of cases) {
+        const feature = plan.feature || 'Test cases';
+        if (groups.at(-1)?.feature !== feature) groups.push({ feature, count: 0 });
+        groups.at(-1).count++;
+      }
+    }
+    previewId = id;
+    const table = $('#preview');
+    const heading = table.createTHead().insertRow();
+    for (const name of headers) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = name;
+      heading.append(th);
+    }
+    const warnings = [];
+    let index = 0;
+    for (const { feature, count, gaps } of groups) {
+      const body = table.createTBody();
+      const title = document.createElement('th');
+      title.scope = 'rowgroup';
+      title.colSpan = headers.length;
+      title.textContent = feature + ' / ' + count + ' cases';
+      body.insertRow().append(title);
+      const shortfall = Object.entries(gaps || {}).map(([name,n]) => n + ' more ' + (name === 'total' ? 'cases' : name + ' cases'));
+      if (shortfall.length) warnings.push(feature + ' coverage target unmet. Needs ' + shortfall.join(', ') + '.');
+      for (let i = 0; i < count; i++, index++) {
+        const { caseId, plan } = cases[index];
+        const row = body.insertRow();
+        for (const value of rows[index]) row.insertCell().textContent = value;
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = caseId;
+        box.setAttribute('aria-label', caseId + ' ' + plan.title);
+        box.disabled = Boolean(plan.blockedReason);
+        box.checked = !box.disabled;
+        row.cells[0].prepend(box);
+      }
+    }
+    $('#gaps').textContent = warnings.join('\n');
+    $('#review').hidden = false;
+    updateCount();
+  }
+  $('#preview').onchange = updateCount;
+  function selectAll(value) {
+    for (const box of checks()) box.checked = value;
+    updateCount();
+  }
+  $('#all').onclick = () => selectAll(true);
+  $('#none').onclick = () => selectAll(false);
+  async function submit(action) {
+    const generating = action === 'generate';
+    $('#log').replaceChildren();
+    $('#out').replaceChildren();
+    if (generating) {
+      resetPreview();
+      log('Preparing test cases...', 'muted');
+    }
+    setBusy(true);
+    try {
+      const body = { instructions: $('#ins').value, url: $('#url').value.trim(), scriptLanguage: $('#scriptLanguage').value };
+      if (generating) body.coverage = [...document.querySelectorAll('#coverage input:checked')].map(b => b.value);
+      else if ($('#mode').value === 'suite') {
+        if (!previewId) throw Error('Generate test cases first.');
+        body.previewId = previewId;
+        body.selected = checks().filter(b => b.checked).map(b => b.value);
+      }
+      const res = await fetch('/api/' + action, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error);
+      if (generating) {
+        await showPreview(data);
+        $('#log').replaceChildren();
+        setBusy(false);
+      }
+    } catch (error) {
+      setBusy(false);
+      log(error.message, 'bad');
+    }
+  }
+  $('#generate').onclick = () => submit('generate');
+  $('#run').onclick = $('#selected').onclick = () => submit('run');
+  $('#runAll').onclick = () => { selectAll(true); submit('run'); };
+</script>
+</body>
+</html>

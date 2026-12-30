@@ -1,0 +1,31 @@
+{
+  "name": "testpilot-ai",
+  "version": "1.0.0",
+  "description": "TestPilot AI: autonomous QA testing with natural-language instructions, Playwright runs, and AI bug reports.",
+  "type": "module",
+  "main": "src/cli.js",
+  "bin": {
+    "testpilot-ai": "src/cli.js"
+  },
+  "scripts": {
+    "test:run": "node src/cli.js",
+    "suite": "node src/cli.js --suite tests/saucedemo.json",
+    "ui": "node src/server.js",
+    "selftest": "node selftest/run.js",
+    "selftest:coverage": "node selftest/coverage.js",
+    "postinstall": "playwright install chromium || echo 'Run: npx playwright install chromium'"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "jsonrepair": "^3.15.0",
+    "openai": "^7.0.0",
+    "playwright": "^1.65.0",
+    "write-excel-file": "^4.1.24"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}
